@@ -22,9 +22,9 @@
     <string name="date_format_hint">Format: JJJJ-MM-TT</string>
     <string name="extraction_confidence">Erkennungsgenauigkeit: %d%%</string>
     <string name="filename_preview">Dateiname (Vorschau)</string>
-    <string name="save">Speichern</string>
     <string name="scan_again">Erneut scannen</string>
-    <string name="saving">Wird gespeichert...</string>
+    <string name="saving_automatically">Wird automatisch gespeichert…</string>
+    <string name="saved_automatically">Automatisch auf dem Gerät gespeichert</string>
     <string name="back">Zurück</string>
     <string name="share">Teilen</string>
     <string name="selected_count">%1$d ausgewählt</string>

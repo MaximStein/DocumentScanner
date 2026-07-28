@@ -1,5 +1,6 @@
 package de.maxim.docscan.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +20,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -88,20 +88,19 @@ fun ReviewScreen(
         mutableStateOf(reviewState?.invoiceDate ?: "")
     }
 
-    // Navigate back when done
-    LaunchedEffect(uiState) {
-        when (val state = uiState) {
-            is ScanUiState.Done -> {
-                snackbarHostState.showSnackbar("Gespeichert: ${state.savedFileName}")
-                onNavigateBack()
-            }
-            is ScanUiState.Error -> {
-                snackbarHostState.showSnackbar(state.message)
-            }
-            is ScanUiState.Idle -> {
-                onNavigateBack()
-            }
-            else -> {}
+    val leaveReview = {
+        viewModel.resetToIdle()
+        onNavigateBack()
+    }
+
+    BackHandler(enabled = reviewState != null) {
+        leaveReview()
+    }
+
+    LaunchedEffect(reviewState?.message) {
+        reviewState?.message?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.clearReviewMessage()
         }
     }
 
@@ -110,7 +109,7 @@ fun ReviewScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.review_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
+                    IconButton(onClick = leaveReview) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.back)
@@ -126,26 +125,6 @@ fun ReviewScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         when (val state = uiState) {
-            is ScanUiState.Saving -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(56.dp))
-                        Text(
-                            text = stringResource(R.string.saving),
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    }
-                }
-            }
-
             is ScanUiState.Review -> {
                 ReviewContent(
                     state = state,
@@ -163,9 +142,6 @@ fun ReviewScreen(
                         invoiceNumber = ""
                         invoiceDate = ""
                         viewModel.updateInvoiceFields("", "")
-                    },
-                    onSave = {
-                        viewModel.saveDocument()
                     },
                     onShare = {
                         viewModel.shareCurrentDocument()
@@ -201,7 +177,6 @@ private fun ReviewContent(
     onInvoiceNumberChange: (String) -> Unit,
     onInvoiceDateChange: (String) -> Unit,
     onClearFields: () -> Unit,
-    onSave: () -> Unit,
     onShare: () -> Unit,
     onScanAgain: () -> Unit,
     modifier: Modifier = Modifier
@@ -408,13 +383,47 @@ private fun ReviewContent(
             }
         }
 
+        when {
+            state.isSaving -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = stringResource(R.string.saving_automatically),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            state.savedFileName != null -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(R.string.saved_automatically),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(8.dp))
 
         // Action buttons
         OutlinedButton(
             onClick = onShare,
             modifier = Modifier.fillMaxWidth(),
-            enabled = state.pdfUri != null
+            enabled = state.savedUri != null || state.pdfUri != null
         ) {
             Icon(
                 imageVector = Icons.Default.Share,
@@ -423,20 +432,6 @@ private fun ReviewContent(
             )
             Spacer(modifier = Modifier.size(8.dp))
             Text(stringResource(R.string.share))
-        }
-
-        Button(
-            onClick = onSave,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = state.pdfUri != null
-        ) {
-            Icon(
-                imageVector = Icons.Default.Save,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-            Text(stringResource(R.string.save))
         }
 
         OutlinedButton(

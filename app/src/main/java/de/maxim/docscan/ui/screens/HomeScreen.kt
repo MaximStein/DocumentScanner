@@ -92,11 +92,9 @@ fun HomeScreen(
         activity?.let { viewModel.onScanCompleted(it, scanningResult) }
     }
 
-    LaunchedEffect(uiState) {
-        when (uiState) {
-            is ScanUiState.Review -> onNavigateToReview()
-            is ScanUiState.Done -> viewModel.resetToIdle()
-            else -> Unit
+    LaunchedEffect(uiState is ScanUiState.Review) {
+        if (uiState is ScanUiState.Review) {
+            onNavigateToReview()
         }
     }
 
@@ -162,7 +160,9 @@ fun HomeScreen(
             )
         },
         floatingActionButton = {
-            val isLoading = uiState is ScanUiState.Scanning || uiState is ScanUiState.Processing
+            val isLoading = uiState is ScanUiState.Scanning ||
+                uiState is ScanUiState.Processing ||
+                uiState is ScanUiState.Review
             if (!isLoading && selectedUris.isEmpty()) {
                 ExtendedFloatingActionButton(
                     onClick = {
@@ -193,7 +193,9 @@ fun HomeScreen(
                 .padding(paddingValues)
         ) {
             when (val state = uiState) {
-                is ScanUiState.Scanning, is ScanUiState.Processing -> {
+                is ScanUiState.Scanning,
+                is ScanUiState.Processing,
+                is ScanUiState.Review -> {
                     LoadingOverlay(
                         message = if (uiState is ScanUiState.Scanning) {
                             stringResource(R.string.starting_scanner)

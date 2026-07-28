@@ -37,10 +37,12 @@ sealed class ScanUiState {
         val suggestedFileName: String,
         val invoiceNumber: String,
         val invoiceDate: String,
-        val extraction: ExtractionResult
+        val extraction: ExtractionResult,
+        val isSaving: Boolean = false,
+        val savedUri: Uri? = null,
+        val savedFileName: String? = null,
+        val message: String? = null
     ) : ScanUiState()
-    object Saving : ScanUiState()
-    data class Done(val savedFileName: String) : ScanUiState()
     data class Error(val message: String) : ScanUiState()
 }
 
@@ -119,13 +121,15 @@ class ScanViewModel @Inject constructor(
                     template = template
                 )
 
-                _uiState.value = ScanUiState.Review(
-                    pdfUri = scanResult.pdfUri,
-                    pageUris = scanResult.pageUris,
-                    suggestedFileName = suggestedFileName,
-                    invoiceNumber = extraction.invoiceNumber ?: "",
-                    invoiceDate = extraction.invoiceDate ?: "",
-                    extraction = extraction
+                showReviewAndSave(
+                    ScanUiState.Review(
+                        pdfUri = scanResult.pdfUri,
+                        pageUris = scanResult.pageUris,
+                        suggestedFileName = suggestedFileName,
+                        invoiceNumber = extraction.invoiceNumber ?: "",
+                        invoiceDate = extraction.invoiceDate ?: "",
+                        extraction = extraction
+                    )
                 )
             } catch (e: Exception) {
                 // Even if OCR fails, still allow user to review and manually name the file
@@ -133,20 +137,27 @@ class ScanViewModel @Inject constructor(
                     date = null,
                     invoiceNumber = null
                 )
-                _uiState.value = ScanUiState.Review(
-                    pdfUri = scanResult.pdfUri,
-                    pageUris = scanResult.pageUris,
-                    suggestedFileName = suggestedFileName,
-                    invoiceNumber = "",
-                    invoiceDate = "",
-                    extraction = ExtractionResult(null, null, 0f)
+                showReviewAndSave(
+                    ScanUiState.Review(
+                        pdfUri = scanResult.pdfUri,
+                        pageUris = scanResult.pageUris,
+                        suggestedFileName = suggestedFileName,
+                        invoiceNumber = "",
+                        invoiceDate = "",
+                        extraction = ExtractionResult(null, null, 0f)
+                    )
                 )
             }
         }
     }
 
+    private fun showReviewAndSave(review: ScanUiState.Review) {
+        _uiState.value = review
+        autoSaveDocument()
+    }
+
     fun updateInvoiceFields(invoiceNumber: String, invoiceDate: String) {
-        val current = _uiState.value as? ScanUiState.Review ?: return
+        if (_uiState.value !is ScanUiState.Review) return
         viewModelScope.launch {
             val template = settingsRepository.filenameTemplate.first()
             val newFileName = fileNameGenerator.generateFileName(
@@ -154,7 +165,8 @@ class ScanViewModel @Inject constructor(
                 invoiceNumber = invoiceNumber.ifBlank { null },
                 template = template
             )
-            _uiState.value = current.copy(
+            val latest = _uiState.value as? ScanUiState.Review ?: return@launch
+            _uiState.value = latest.copy(
                 invoiceNumber = invoiceNumber,
                 invoiceDate = invoiceDate,
                 suggestedFileName = newFileName
@@ -162,18 +174,20 @@ class ScanViewModel @Inject constructor(
         }
     }
 
-    fun saveDocument(customFileName: String? = null) {
+    private fun autoSaveDocument() {
         val current = _uiState.value as? ScanUiState.Review ?: return
         val pdfUri = current.pdfUri ?: run {
-            _uiState.value = ScanUiState.Error("Keine PDF-Datei zum Speichern vorhanden.")
+            _uiState.value = current.copy(
+                message = "Keine PDF-Datei zum automatischen Speichern vorhanden."
+            )
             return
         }
 
-        _uiState.value = ScanUiState.Saving
+        val fileName = current.suggestedFileName
+        _uiState.value = current.copy(isSaving = true, message = null)
 
         viewModelScope.launch {
             try {
-                val fileName = customFileName ?: current.suggestedFileName
                 val folderUriString = settingsRepository.folderUri.first()
 
                 val result = if (folderUriString != null) {
@@ -192,16 +206,37 @@ class ScanViewModel @Inject constructor(
                                 createdAt = System.currentTimeMillis()
                             )
                         )
-                        _uiState.value = ScanUiState.Done(savedFileName = fileName)
+                        updateReviewState {
+                            it.copy(
+                                isSaving = false,
+                                savedUri = result.savedUri,
+                                savedFileName = fileName,
+                                message = null
+                            )
+                        }
                     }
                     is ExportResult.Failure -> {
-                        _uiState.value = ScanUiState.Error(result.message)
+                        updateReviewState {
+                            it.copy(isSaving = false, message = result.message)
+                        }
                     }
                 }
             } catch (e: Exception) {
-                _uiState.value = ScanUiState.Error("Speichern fehlgeschlagen: ${e.localizedMessage}")
+                updateReviewState {
+                    it.copy(
+                        isSaving = false,
+                        message = "Speichern fehlgeschlagen: ${e.localizedMessage}"
+                    )
+                }
             }
         }
+    }
+
+    private fun updateReviewState(
+        transform: (ScanUiState.Review) -> ScanUiState.Review
+    ) {
+        val current = _uiState.value as? ScanUiState.Review ?: return
+        _uiState.value = transform(current)
     }
 
     fun shareScans(scans: List<ScanHistoryEntry>) {
@@ -232,12 +267,21 @@ class ScanViewModel @Inject constructor(
 
     fun shareCurrentDocument() {
         val current = _uiState.value as? ScanUiState.Review ?: return
-        val pdfUri = current.pdfUri ?: return
+        val pdfUri = current.savedUri ?: current.pdfUri ?: return
         try {
-            documentExporter.shareDocument(pdfUri, current.suggestedFileName)
+            documentExporter.shareDocument(
+                pdfUri,
+                current.savedFileName ?: current.suggestedFileName
+            )
         } catch (e: Exception) {
-            _uiState.value = ScanUiState.Error("Teilen fehlgeschlagen: ${e.localizedMessage}")
+            _uiState.value = current.copy(
+                message = "Teilen fehlgeschlagen: ${e.localizedMessage}"
+            )
         }
+    }
+
+    fun clearReviewMessage() {
+        updateReviewState { it.copy(message = null) }
     }
 
     fun resetToIdle() {

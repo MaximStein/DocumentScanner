@@ -35,7 +35,9 @@ fun NavGraph(
                     navController.navigate(Screen.Settings.route)
                 },
                 onNavigateToReview = {
-                    navController.navigate(Screen.Review.route)
+                    navController.navigate(Screen.Review.route) {
+                        launchSingleTop = true
+                    }
                 },
                 viewModel = scanViewModel
             )
