@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="shared_docs"
+        path="shared_docs/" />
+    <external-files-path
+        name="saved_documents"
+        path="Documents/DocScan/" />
+    <files-path
+        name="internal_documents"
+        path="DocScan/" />
+</paths>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DocScan</string>
+    <string name="settings">Einstellungen</string>
+    <string name="start_scan">Scan starten</string>
+    <string name="no_scans_yet">Noch keine Scans vorhanden</string>
+    <string name="tap_to_scan">Tippe auf "Scan starten", um ein Dokument zu scannen und automatisch zu benennen.</string>
+    <string name="recent_scans">Gespeicherte Scans</string>
+    <string name="starting_scanner">Scanner wird gestartet...</string>
+    <string name="processing_document">Dokument wird verarbeitet...</string>
+    <string name="error_title">Fehler</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Abbrechen</string>
+
+    <string name="review_title">Dokument prüfen</string>
+    <string name="document_preview">Dokumentvorschau</string>
+    <string name="pdf_only">PDF-Datei (keine Vorschau)</string>
+    <string name="pages_scanned">%d Seite(n) gescannt</string>
+    <string name="document_details">Dokumentdetails</string>
+    <string name="invoice_date">Datum</string>
+    <string name="invoice_number">Dokumentennummer</string>
+    <string name="date_format_hint">Format: JJJJ-MM-TT</string>
+    <string name="extraction_confidence">Erkennungsgenauigkeit: %d%%</string>
+    <string name="filename_preview">Dateiname (Vorschau)</string>
+    <string name="save">Speichern</string>
+    <string name="scan_again">Erneut scannen</string>
+    <string name="saving">Wird gespeichert...</string>
+    <string name="back">Zurück</string>
+    <string name="share">Teilen</string>
+    <string name="selected_count">%1$d ausgewählt</string>
+    <string name="clear_selection">Auswahl aufheben</string>
+    <string name="share_selected">Ausgewählte Dokumente teilen</string>
+    <string name="delete_selected">Ausgewählte Dokumente löschen</string>
+    <string name="created_at">Erstellt: %1$s</string>
+    <string name="delete_scans_title">Dokumente löschen?</string>
+    <string name="delete_scans_message">%1$d ausgewählte Dokumente werden vom Gerät gelöscht.</string>
+    <string name="delete">Löschen</string>
+    <string name="clear_date">Datum leeren</string>
+    <string name="open_date_picker">Datum auswählen</string>
+    <string name="clear_document_number">Dokumentennummer leeren</string>
+    <string name="clear_both_fields">Beide Felder leeren</string>
+
+    <string name="settings_title">Einstellungen</string>
+    <string name="export_folder">Zielordner</string>
+    <string name="filename_template_title">Dateiname-Vorlage</string>
+    <string name="no_folder_selected">Standard-Speicherort aktiv</string>
+    <string name="no_folder_hint">Scans werden automatisch unter Dokumente/DocScan auf dem Gerät gespeichert. Optional kann hier ein anderer Zielordner gewählt werden.</string>
+    <string name="select_folder">Zielordner wählen</string>
+    <string name="change_folder">Ordner ändern</string>
+    <string name="clear_folder">Ordner entfernen</string>
+    <string name="template_label">Vorlage auswählen</string>
+    <string name="custom_template_label">Eigene Vorlage</string>
+    <string name="apply_template">Vorlage anwenden</string>
+    <string name="tap_to_apply">Auf das Symbol tippen, um zu übernehmen</string>
+    <string name="template_variables_title">Verfügbare Variablen</string>
+    <string name="template_variables_body">{date} → Datum (JJJJ-MM-TT)\n{invoiceNumber} → Dokumentennummer\n\nBeispiel: {date}_{invoiceNumber}.pdf\n→ 2026-03-25_DOK-2026-123.pdf</string>
+</resources>
