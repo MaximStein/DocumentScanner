@@ -38,11 +38,10 @@ sealed class ScanUiState {
         val invoiceNumber: String,
         val invoiceDate: String,
         val extraction: ExtractionResult,
-        val isSaving: Boolean = false,
-        val savedUri: Uri? = null,
-        val savedFileName: String? = null,
         val message: String? = null
     ) : ScanUiState()
+    object Saving : ScanUiState()
+    data class Done(val savedFileName: String) : ScanUiState()
     data class Error(val message: String) : ScanUiState()
 }
 
@@ -121,7 +120,7 @@ class ScanViewModel @Inject constructor(
                     template = template
                 )
 
-                showReviewAndSave(
+                showReview(
                     ScanUiState.Review(
                         pdfUri = scanResult.pdfUri,
                         pageUris = scanResult.pageUris,
@@ -137,7 +136,7 @@ class ScanViewModel @Inject constructor(
                     date = null,
                     invoiceNumber = null
                 )
-                showReviewAndSave(
+                showReview(
                     ScanUiState.Review(
                         pdfUri = scanResult.pdfUri,
                         pageUris = scanResult.pageUris,
@@ -151,9 +150,8 @@ class ScanViewModel @Inject constructor(
         }
     }
 
-    private fun showReviewAndSave(review: ScanUiState.Review) {
+    private fun showReview(review: ScanUiState.Review) {
         _uiState.value = review
-        autoSaveDocument()
     }
 
     fun updateInvoiceFields(invoiceNumber: String, invoiceDate: String) {
@@ -174,17 +172,17 @@ class ScanViewModel @Inject constructor(
         }
     }
 
-    private fun autoSaveDocument() {
+    fun saveDocument() {
         val current = _uiState.value as? ScanUiState.Review ?: return
         val pdfUri = current.pdfUri ?: run {
             _uiState.value = current.copy(
-                message = "Keine PDF-Datei zum automatischen Speichern vorhanden."
+                message = "Keine PDF-Datei zum Speichern vorhanden."
             )
             return
         }
 
         val fileName = current.suggestedFileName
-        _uiState.value = current.copy(isSaving = true, message = null)
+        _uiState.value = ScanUiState.Saving
 
         viewModelScope.launch {
             try {
@@ -206,28 +204,16 @@ class ScanViewModel @Inject constructor(
                                 createdAt = System.currentTimeMillis()
                             )
                         )
-                        updateReviewState {
-                            it.copy(
-                                isSaving = false,
-                                savedUri = result.savedUri,
-                                savedFileName = fileName,
-                                message = null
-                            )
-                        }
+                        _uiState.value = ScanUiState.Done(savedFileName = fileName)
                     }
                     is ExportResult.Failure -> {
-                        updateReviewState {
-                            it.copy(isSaving = false, message = result.message)
-                        }
+                        _uiState.value = current.copy(message = result.message)
                     }
                 }
             } catch (e: Exception) {
-                updateReviewState {
-                    it.copy(
-                        isSaving = false,
-                        message = "Speichern fehlgeschlagen: ${e.localizedMessage}"
-                    )
-                }
+                _uiState.value = current.copy(
+                    message = "Speichern fehlgeschlagen: ${e.localizedMessage}"
+                )
             }
         }
     }
@@ -267,12 +253,9 @@ class ScanViewModel @Inject constructor(
 
     fun shareCurrentDocument() {
         val current = _uiState.value as? ScanUiState.Review ?: return
-        val pdfUri = current.savedUri ?: current.pdfUri ?: return
+        val pdfUri = current.pdfUri ?: return
         try {
-            documentExporter.shareDocument(
-                pdfUri,
-                current.savedFileName ?: current.suggestedFileName
-            )
+            documentExporter.shareDocument(pdfUri, current.suggestedFileName)
         } catch (e: Exception) {
             _uiState.value = current.copy(
                 message = "Teilen fehlgeschlagen: ${e.localizedMessage}"

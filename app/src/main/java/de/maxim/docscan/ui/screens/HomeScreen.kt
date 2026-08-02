@@ -98,6 +98,12 @@ fun HomeScreen(
         }
     }
 
+    LaunchedEffect(uiState is ScanUiState.Done) {
+        if (uiState is ScanUiState.Done) {
+            viewModel.resetToIdle()
+        }
+    }
+
     LaunchedEffect(recentScans) {
         selectedUris = selectedUris.intersect(recentScans.mapTo(mutableSetOf()) { it.uri })
     }

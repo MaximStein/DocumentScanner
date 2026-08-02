@@ -23,19 +23,27 @@ class InvoiceExtractor @Inject constructor() {
         )
     )
 
-    private val invoiceKeywords = listOf(
-        "rechnungsnummer",
-        "rechnung nr",
-        "invoice no",
-        "invoice number",
-        "re.-nr",
-        "re-nr",
-        "belegnr",
-        "beleg-nr",
-        "rech.-nr",
-        "faktura",
-        "rechnungs-nr",
-        "rechnungs-nummer"
+    private val invoiceLabelPatterns = listOf(
+        Regex(
+            """\brechnungs?\s*[-.]?\s*(?:nummer|nr\.?)""",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            """\b(?:re|rech)\.?\s*[-.]?\s*nr\.?""",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            """\bbeleg\s*[-.]?\s*(?:nummer|nr\.?)""",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            """\bdokument\s*[-.]?\s*(?:nummer|nr\.?)""",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            """\binvoice\s*(?:number|no\.?|#)""",
+            RegexOption.IGNORE_CASE
+        )
     )
 
     private val monthMap = mapOf(
@@ -55,9 +63,8 @@ class InvoiceExtractor @Inject constructor() {
 
     fun extract(ocrResult: OcrResult): ExtractionResult {
         val text = ocrResult.fullText
-        val lines = text.lines()
 
-        val invoiceNumber = extractInvoiceNumber(text, lines)
+        val invoiceNumber = extractInvoiceNumber(text)
         val invoiceDate = extractDate(text)
 
         val confidence = calculateConfidence(invoiceNumber, invoiceDate)
@@ -69,50 +76,15 @@ class InvoiceExtractor @Inject constructor() {
         )
     }
 
-    private fun extractInvoiceNumber(fullText: String, lines: List<String>): String? {
-        val lowerText = fullText.lowercase()
-
-        for (keyword in invoiceKeywords) {
-            val keywordIndex = lowerText.indexOf(keyword)
-            if (keywordIndex == -1) continue
-
-            // Look for the invoice number after the keyword on the same or next line
-            val textAfterKeyword = fullText.substring(keywordIndex + keyword.length).trimStart()
-
-            // Try to find a colon separator followed by the number
-            val colonPattern = Regex("""^[:\s]*([A-Z0-9][A-Z0-9\-./]{2,30})""", RegexOption.IGNORE_CASE)
-            val colonMatch = colonPattern.find(textAfterKeyword)
-            if (colonMatch != null) {
-                val candidate = colonMatch.groupValues[1].trim()
-                if (isValidInvoiceNumber(candidate)) {
+    private fun extractInvoiceNumber(fullText: String): String? {
+        for (labelPattern in invoiceLabelPatterns) {
+            for (labelMatch in labelPattern.findAll(fullText)) {
+                val textAfterLabel = fullText
+                    .substring(labelMatch.range.last + 1)
+                    .take(100)
+                val candidate = extractCandidate(textAfterLabel)
+                if (candidate != null) {
                     return candidate
-                }
-            }
-
-            // Try to find the number on the next line
-            val keywordLine = findLineContaining(lines, keyword)
-            if (keywordLine != null) {
-                val lineIndex = lines.indexOfFirst { it.lowercase().contains(keyword) }
-                if (lineIndex >= 0 && lineIndex + 1 < lines.size) {
-                    val nextLine = lines[lineIndex + 1].trim()
-                    if (isValidInvoiceNumber(nextLine)) {
-                        return nextLine
-                    }
-                    // Extract first token from next line
-                    val firstToken = nextLine.split(Regex("\\s+")).firstOrNull()
-                    if (firstToken != null && isValidInvoiceNumber(firstToken)) {
-                        return firstToken
-                    }
-                }
-
-                // Also look for the number on the same line after the keyword
-                val sameLineAfterKeyword = keywordLine.lowercase().substringAfter(keyword).trim()
-                    .trimStart(':', ' ')
-                if (sameLineAfterKeyword.isNotEmpty()) {
-                    val firstToken = sameLineAfterKeyword.split(Regex("\\s+")).firstOrNull()
-                    if (firstToken != null && isValidInvoiceNumber(firstToken)) {
-                        return firstToken
-                    }
                 }
             }
         }
@@ -120,12 +92,25 @@ class InvoiceExtractor @Inject constructor() {
         return null
     }
 
-    private fun findLineContaining(lines: List<String>, keyword: String): String? {
-        return lines.firstOrNull { it.lowercase().contains(keyword) }
+    private fun extractCandidate(textAfterLabel: String): String? {
+        val normalized = textAfterLabel
+            .trimStart()
+            .trimStart(':', '#', '-', '–', '—')
+            .trimStart()
+            .replace(Regex("""\s*([./_-])\s*"""), "$1")
+
+        val candidate = Regex(
+            """^[A-Z0-9][A-Z0-9./_-]{1,30}""",
+            RegexOption.IGNORE_CASE
+        ).find(normalized)?.value
+            ?.trimEnd('.', ',', ';', ':')
+            ?: return null
+
+        return candidate.takeIf(::isValidInvoiceNumber)
     }
 
     private fun isValidInvoiceNumber(candidate: String): Boolean {
-        if (candidate.length < 3 || candidate.length > 30) return false
+        if (candidate.length < 2 || candidate.length > 30) return false
         // Must contain at least one digit
         if (!candidate.any { it.isDigit() }) return false
         // Should not look like a date

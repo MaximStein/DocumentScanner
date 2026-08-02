@@ -1,6 +1,13 @@
 package de.maxim.docscan.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +27,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,11 +64,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import de.maxim.docscan.R
 import de.maxim.docscan.ui.viewmodel.ScanUiState
 import de.maxim.docscan.ui.viewmodel.ScanViewModel
@@ -73,13 +83,20 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun ReviewScreen(
     onNavigateBack: () -> Unit,
-    onScanAgain: () -> Unit,
     viewModel: ScanViewModel
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val activity = LocalContext.current.findReviewActivity() as? ComponentActivity
 
     val reviewState = uiState as? ScanUiState.Review
+
+    val scanResultLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        val scanningResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
+        activity?.let { viewModel.onScanCompleted(it, scanningResult) }
+    }
 
     var invoiceNumber by rememberSaveable(reviewState?.invoiceNumber) {
         mutableStateOf(reviewState?.invoiceNumber ?: "")
@@ -90,7 +107,6 @@ fun ReviewScreen(
 
     val leaveReview = {
         viewModel.resetToIdle()
-        onNavigateBack()
     }
 
     BackHandler(enabled = reviewState != null) {
@@ -101,6 +117,24 @@ fun ReviewScreen(
         reviewState?.message?.let { message ->
             snackbarHostState.showSnackbar(message)
             viewModel.clearReviewMessage()
+        }
+    }
+
+    LaunchedEffect(uiState is ScanUiState.Done) {
+        if (uiState is ScanUiState.Done) {
+            viewModel.resetToIdle()
+        }
+    }
+
+    LaunchedEffect(uiState is ScanUiState.Idle) {
+        if (uiState is ScanUiState.Idle) {
+            onNavigateBack()
+        }
+    }
+
+    LaunchedEffect(uiState is ScanUiState.Error) {
+        if (uiState is ScanUiState.Error) {
+            onNavigateBack()
         }
     }
 
@@ -125,6 +159,26 @@ fun ReviewScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         when (val state = uiState) {
+            is ScanUiState.Saving -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(56.dp))
+                        Text(
+                            text = stringResource(R.string.saving),
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+            }
+
             is ScanUiState.Review -> {
                 ReviewContent(
                     state = state,
@@ -143,12 +197,19 @@ fun ReviewScreen(
                         invoiceDate = ""
                         viewModel.updateInvoiceFields("", "")
                     },
+                    onSave = {
+                        viewModel.saveDocument()
+                    },
                     onShare = {
                         viewModel.shareCurrentDocument()
                     },
                     onScanAgain = {
-                        viewModel.resetToIdle()
-                        onScanAgain()
+                        activity?.let {
+                            viewModel.getScanIntentSender(it) { intentSender ->
+                                val request = IntentSenderRequest.Builder(intentSender).build()
+                                scanResultLauncher.launch(request)
+                            }
+                        }
                     },
                     modifier = Modifier.padding(paddingValues)
                 )
@@ -177,6 +238,7 @@ private fun ReviewContent(
     onInvoiceNumberChange: (String) -> Unit,
     onInvoiceDateChange: (String) -> Unit,
     onClearFields: () -> Unit,
+    onSave: () -> Unit,
     onShare: () -> Unit,
     onScanAgain: () -> Unit,
     modifier: Modifier = Modifier
@@ -383,47 +445,27 @@ private fun ReviewContent(
             }
         }
 
-        when {
-            state.isSaving -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(
-                        text = stringResource(R.string.saving_automatically),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            state.savedFileName != null -> {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.saved_automatically),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
-
         Spacer(modifier = Modifier.height(8.dp))
 
         // Action buttons
+        Button(
+            onClick = onSave,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = state.pdfUri != null
+        ) {
+            Icon(
+                imageVector = Icons.Default.Save,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            Text(stringResource(R.string.save))
+        }
+
         OutlinedButton(
             onClick = onShare,
             modifier = Modifier.fillMaxWidth(),
-            enabled = state.savedUri != null || state.pdfUri != null
+            enabled = state.pdfUri != null
         ) {
             Icon(
                 imageVector = Icons.Default.Share,
@@ -476,6 +518,12 @@ private fun ReviewContent(
             DatePicker(state = datePickerState)
         }
     }
+}
+
+private tailrec fun Context.findReviewActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findReviewActivity()
+    else -> null
 }
 
 private fun String.toEpochMillisOrNull(): Long? {

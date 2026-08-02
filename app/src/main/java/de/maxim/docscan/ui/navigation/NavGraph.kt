@@ -48,9 +48,6 @@ fun NavGraph(
                 onNavigateBack = {
                     navController.popBackStack()
                 },
-                onScanAgain = {
-                    navController.popBackStack()
-                },
                 viewModel = scanViewModel
             )
         }
