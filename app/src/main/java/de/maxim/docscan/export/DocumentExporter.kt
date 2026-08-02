@@ -20,7 +20,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 sealed class ExportResult {
-    data class Success(val savedUri: Uri) : ExportResult()
+    data class Success(
+        val savedUri: Uri,
+        val savedFileName: String
+    ) : ExportResult()
     data class Failure(val message: String, val cause: Throwable? = null) : ExportResult()
 }
 
@@ -40,6 +43,11 @@ class DocumentExporter @Inject constructor(
     ): ExportResult = withContext(Dispatchers.IO) {
         try {
             val contentResolver = context.contentResolver
+            val requestedFileName = sanitizePdfName(fileName)
+            val uniqueFileName = createUniqueFileName(
+                requestedFileName = requestedFileName,
+                existingFileNames = getDocumentTreeFileNames(folderUri)
+            )
             val newDocumentUri = DocumentsContract.createDocument(
                 contentResolver,
                 DocumentsContract.buildDocumentUriUsingTree(
@@ -47,13 +55,16 @@ class DocumentExporter @Inject constructor(
                     DocumentsContract.getTreeDocumentId(folderUri)
                 ),
                 MIME_TYPE_PDF,
-                sanitizePdfName(fileName)
+                uniqueFileName
             ) ?: return@withContext ExportResult.Failure(
                 "Dokument konnte im Zielordner nicht angelegt werden."
             )
 
             copyPdf(pdfUri, newDocumentUri)
-            ExportResult.Success(newDocumentUri)
+            ExportResult.Success(
+                savedUri = newDocumentUri,
+                savedFileName = getDisplayNameForUri(newDocumentUri) ?: uniqueFileName
+            )
         } catch (exception: SecurityException) {
             ExportResult.Failure(
                 "Kein Zugriff auf den gewählten Ordner. Bitte den Ordner erneut auswählen.",
@@ -114,16 +125,18 @@ class DocumentExporter @Inject constructor(
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveWithMediaStore(fileName: String, pdfUri: Uri): ExportResult {
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/$DEFAULT_FOLDER_NAME/"
+        val uniqueFileName = createUniqueFileName(
+            requestedFileName = sanitizePdfName(fileName),
+            existingFileNames = getMediaStoreFileNames(collection, relativePath)
+        )
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, sanitizePdfName(fileName))
+            put(MediaStore.MediaColumns.DISPLAY_NAME, uniqueFileName)
             put(MediaStore.MediaColumns.MIME_TYPE, MIME_TYPE_PDF)
-            put(
-                MediaStore.MediaColumns.RELATIVE_PATH,
-                "${Environment.DIRECTORY_DOCUMENTS}/$DEFAULT_FOLDER_NAME"
-            )
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val destinationUri = context.contentResolver.insert(collection, values)
             ?: return ExportResult.Failure("Dokument konnte im Gerätespeicher nicht angelegt werden.")
 
@@ -135,7 +148,10 @@ class DocumentExporter @Inject constructor(
                 null,
                 null
             )
-            ExportResult.Success(destinationUri)
+            ExportResult.Success(
+                savedUri = destinationUri,
+                savedFileName = getDisplayNameForUri(destinationUri) ?: uniqueFileName
+            )
         } catch (exception: Exception) {
             context.contentResolver.delete(destinationUri, null, null)
             ExportResult.Failure(
@@ -149,13 +165,20 @@ class DocumentExporter @Inject constructor(
         val documentsRoot = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
             ?: context.filesDir
         val targetDirectory = File(documentsRoot, DEFAULT_FOLDER_NAME).apply { mkdirs() }
-        val targetFile = createUniqueFile(targetDirectory, sanitizePdfName(fileName))
+        val uniqueFileName = createUniqueFileName(
+            requestedFileName = sanitizePdfName(fileName),
+            existingFileNames = targetDirectory.list()?.toList().orEmpty()
+        )
+        val targetFile = File(targetDirectory, uniqueFileName)
 
         context.contentResolver.openInputStream(pdfUri)?.use { input ->
             targetFile.outputStream().use { output -> input.copyTo(output) }
         } ?: return ExportResult.Failure("Quelldatei konnte nicht geöffnet werden.")
 
-        return ExportResult.Success(Uri.fromFile(targetFile))
+        return ExportResult.Success(
+            savedUri = Uri.fromFile(targetFile),
+            savedFileName = targetFile.name
+        )
     }
 
     private fun copyPdf(sourceUri: Uri, destinationUri: Uri) {
@@ -226,17 +249,49 @@ class DocumentExporter @Inject constructor(
         }
     }
 
-    private fun createUniqueFile(directory: File, fileName: String): File {
-        val requestedFile = File(directory, fileName)
-        if (!requestedFile.exists()) return requestedFile
-
-        val baseName = fileName.removeSuffix(".pdf")
-        var suffix = 2
-        while (true) {
-            val candidate = File(directory, "$baseName ($suffix).pdf")
-            if (!candidate.exists()) return candidate
-            suffix++
+    private fun getDocumentTreeFileNames(folderUri: Uri): List<String> {
+        return try {
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                folderUri,
+                DocumentsContract.getTreeDocumentId(folderUri)
+            )
+            queryDisplayNames(childrenUri)
+        } catch (_: Exception) {
+            emptyList()
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun getMediaStoreFileNames(collection: Uri, relativePath: String): List<String> {
+        return try {
+            context.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+                arrayOf(relativePath),
+                null
+            )?.use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) add(cursor.getString(0))
+                }
+            }.orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun queryDisplayNames(uri: Uri): List<String> {
+        return context.contentResolver.query(
+            uri,
+            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getString(0))
+            }
+        }.orEmpty()
     }
 
     fun getDisplayNameForUri(uri: Uri): String? {

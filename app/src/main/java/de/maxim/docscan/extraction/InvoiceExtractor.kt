@@ -1,8 +1,11 @@
 package de.maxim.docscan.extraction
 
+import de.maxim.docscan.ocr.OcrBounds
 import de.maxim.docscan.ocr.OcrResult
+import de.maxim.docscan.ocr.TextBlock
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 
 data class ExtractionResult(
     val invoiceNumber: String?,
@@ -64,7 +67,8 @@ class InvoiceExtractor @Inject constructor() {
     fun extract(ocrResult: OcrResult): ExtractionResult {
         val text = ocrResult.fullText
 
-        val invoiceNumber = extractInvoiceNumber(text)
+        val invoiceNumber = extractSpatialInvoiceNumber(ocrResult.elements)
+            ?: extractInvoiceNumber(text)
         val invoiceDate = extractDate(text)
 
         val confidence = calculateConfidence(invoiceNumber, invoiceDate)
@@ -90,6 +94,92 @@ class InvoiceExtractor @Inject constructor() {
         }
 
         return null
+    }
+
+    private fun extractSpatialInvoiceNumber(elements: List<TextBlock>): String? {
+        val positionedElements = elements.filter { it.boundingBox != null }
+        val labelRegions = buildLabelRegions(positionedElements)
+
+        for (labelRegion in labelRegions.sortedWith(
+            compareBy<LabelRegion> { it.pageIndex }.thenBy { it.bounds.top }
+        )) {
+            val bestCandidate = positionedElements
+                .asSequence()
+                .filter { it.pageIndex == labelRegion.pageIndex }
+                .mapNotNull { element ->
+                    val candidate = extractCandidate(element.text) ?: return@mapNotNull null
+                    val bounds = element.boundingBox ?: return@mapNotNull null
+                    val score = spatialScore(labelRegion.bounds, bounds) ?: return@mapNotNull null
+                    SpatialCandidate(value = candidate, score = score)
+                }
+                .minByOrNull { it.score }
+
+            if (bestCandidate != null) {
+                return bestCandidate.value
+            }
+        }
+
+        return null
+    }
+
+    private fun buildLabelRegions(elements: List<TextBlock>): List<LabelRegion> {
+        val regions = mutableListOf<LabelRegion>()
+
+        for (element in elements) {
+            val bounds = element.boundingBox ?: continue
+            if (isInvoiceLabel(element.text)) {
+                regions += LabelRegion(bounds, element.pageIndex)
+                continue
+            }
+
+            val nextOnLine = elements
+                .asSequence()
+                .filter { candidate ->
+                    candidate !== element &&
+                        candidate.pageIndex == element.pageIndex &&
+                        candidate.boundingBox != null &&
+                        candidate.boundingBox.left >= bounds.right &&
+                        verticallyOverlaps(bounds, candidate.boundingBox)
+                }
+                .minByOrNull { it.boundingBox!!.left }
+                ?: continue
+
+            if (isInvoiceLabel("${element.text} ${nextOnLine.text}")) {
+                regions += LabelRegion(
+                    bounds = bounds.union(nextOnLine.boundingBox!!),
+                    pageIndex = element.pageIndex
+                )
+            }
+        }
+
+        return regions.distinct()
+    }
+
+    private fun isInvoiceLabel(text: String): Boolean {
+        return invoiceLabelPatterns.any { it.containsMatchIn(text) }
+    }
+
+    private fun spatialScore(label: OcrBounds, candidate: OcrBounds): Int? {
+        if (verticallyOverlaps(label, candidate) && candidate.left >= label.right) {
+            return candidate.left - label.right + abs(candidate.centerY - label.centerY)
+        }
+
+        if (candidate.top < label.bottom) return null
+
+        val horizontalDistance = abs(candidate.centerX - label.centerX)
+        val allowedHorizontalDistance = maxOf(
+            label.width * 2,
+            candidate.width * 2,
+            120
+        )
+        if (horizontalDistance > allowedHorizontalDistance) return null
+
+        return 1_000 + (candidate.top - label.bottom) * 3 + horizontalDistance
+    }
+
+    private fun verticallyOverlaps(first: OcrBounds, second: OcrBounds): Boolean {
+        val overlap = minOf(first.bottom, second.bottom) - maxOf(first.top, second.top)
+        return overlap > 0
     }
 
     private fun extractCandidate(textAfterLabel: String): String? {
@@ -159,4 +249,14 @@ class InvoiceExtractor @Inject constructor() {
             else -> 0.1f
         }
     }
+
+    private data class LabelRegion(
+        val bounds: OcrBounds,
+        val pageIndex: Int
+    )
+
+    private data class SpatialCandidate(
+        val value: String,
+        val score: Int
+    )
 }

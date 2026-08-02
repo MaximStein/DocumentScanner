@@ -15,12 +15,37 @@ import kotlin.coroutines.resumeWithException
 
 data class TextBlock(
     val text: String,
-    val boundingBox: Rect?
+    val boundingBox: OcrBounds?,
+    val pageIndex: Int = 0
 )
+
+data class OcrBounds(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+) {
+    val width: Int get() = right - left
+    val height: Int get() = bottom - top
+    val centerX: Int get() = left + width / 2
+    val centerY: Int get() = top + height / 2
+
+    fun union(other: OcrBounds): OcrBounds = OcrBounds(
+        left = minOf(left, other.left),
+        top = minOf(top, other.top),
+        right = maxOf(right, other.right),
+        bottom = maxOf(bottom, other.bottom)
+    )
+}
+
+private fun Rect?.toOcrBounds(): OcrBounds? = this?.let {
+    OcrBounds(left = it.left, top = it.top, right = it.right, bottom = it.bottom)
+}
 
 data class OcrResult(
     val fullText: String,
-    val blocks: List<TextBlock>
+    val blocks: List<TextBlock>,
+    val elements: List<TextBlock> = emptyList()
 )
 
 @Singleton
@@ -31,9 +56,10 @@ class OcrProcessor @Inject constructor(
 
     suspend fun processPages(pageUris: List<Uri>): OcrResult {
         val allBlocks = mutableListOf<TextBlock>()
+        val allElements = mutableListOf<TextBlock>()
         val fullTextBuilder = StringBuilder()
 
-        for (uri in pageUris) {
+        for ((pageIndex, uri) in pageUris.withIndex()) {
             try {
                 val image = InputImage.fromFilePath(context, uri)
                 val result = recognizeTextFromImage(image)
@@ -41,7 +67,8 @@ class OcrProcessor @Inject constructor(
                     fullTextBuilder.append("\n\n--- Page ---\n\n")
                 }
                 fullTextBuilder.append(result.fullText)
-                allBlocks.addAll(result.blocks)
+                allBlocks.addAll(result.blocks.map { it.copy(pageIndex = pageIndex) })
+                allElements.addAll(result.elements.map { it.copy(pageIndex = pageIndex) })
             } catch (e: Exception) {
                 // Skip pages that can't be processed
             }
@@ -49,7 +76,8 @@ class OcrProcessor @Inject constructor(
 
         return OcrResult(
             fullText = fullTextBuilder.toString(),
-            blocks = allBlocks
+            blocks = allBlocks,
+            elements = allElements
         )
     }
 
@@ -61,14 +89,25 @@ class OcrProcessor @Inject constructor(
                         block.lines.map { line ->
                             TextBlock(
                                 text = line.text,
-                                boundingBox = line.boundingBox
+                                boundingBox = line.boundingBox.toOcrBounds()
                             )
+                        }
+                    }
+                    val elements = visionText.textBlocks.flatMap { block ->
+                        block.lines.flatMap { line ->
+                            line.elements.map { element ->
+                                TextBlock(
+                                    text = element.text,
+                                    boundingBox = element.boundingBox.toOcrBounds()
+                                )
+                            }
                         }
                     }
                     continuation.resume(
                         OcrResult(
                             fullText = visionText.text,
-                            blocks = blocks
+                            blocks = blocks,
+                            elements = elements
                         )
                     )
                 }

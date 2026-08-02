@@ -10,6 +10,7 @@ import de.maxim.docscan.extraction.ExtractionResult
 import de.maxim.docscan.extraction.InvoiceExtractor
 import de.maxim.docscan.export.DocumentExporter
 import de.maxim.docscan.export.ExportResult
+import de.maxim.docscan.export.createUniqueFileName
 import de.maxim.docscan.history.ScanHistoryEntry
 import de.maxim.docscan.history.ScanHistoryRepository
 import de.maxim.docscan.naming.FileNameGenerator
@@ -181,11 +182,16 @@ class ScanViewModel @Inject constructor(
             return
         }
 
-        val fileName = current.suggestedFileName
         _uiState.value = ScanUiState.Saving
 
         viewModelScope.launch {
             try {
+                val fileName = createUniqueFileName(
+                    requestedFileName = current.suggestedFileName,
+                    existingFileNames = scanHistoryRepository.recentScans
+                        .first()
+                        .map { it.fileName }
+                )
                 val folderUriString = settingsRepository.folderUri.first()
 
                 val result = if (folderUriString != null) {
@@ -200,11 +206,13 @@ class ScanViewModel @Inject constructor(
                         scanHistoryRepository.addRecentScan(
                             ScanHistoryEntry(
                                 uri = result.savedUri.toString(),
-                                fileName = fileName,
+                                fileName = result.savedFileName,
                                 createdAt = System.currentTimeMillis()
                             )
                         )
-                        _uiState.value = ScanUiState.Done(savedFileName = fileName)
+                        _uiState.value = ScanUiState.Done(
+                            savedFileName = result.savedFileName
+                        )
                     }
                     is ExportResult.Failure -> {
                         _uiState.value = current.copy(message = result.message)
