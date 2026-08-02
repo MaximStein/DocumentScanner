@@ -123,6 +123,80 @@ class DocumentExporter @Inject constructor(
         }
     }
 
+    suspend fun renameDocument(
+        scan: ScanHistoryEntry,
+        requestedFileName: String
+    ): ExportResult = withContext(Dispatchers.IO) {
+        val sourceUri = Uri.parse(scan.uri)
+        val sanitizedName = sanitizePdfName(requestedFileName)
+
+        try {
+            if (sourceUri.scheme == "file") {
+                val sourceFile = sourceUri.path?.let(::File)
+                    ?: return@withContext ExportResult.Failure("Dateipfad ist ungültig.")
+                val parent = sourceFile.parentFile
+                    ?: return@withContext ExportResult.Failure("Dateiordner wurde nicht gefunden.")
+                val uniqueName = createUniqueFileName(
+                    requestedFileName = sanitizedName,
+                    existingFileNames = parent.list()
+                        ?.filterNot { it.equals(sourceFile.name, ignoreCase = true) }
+                        .orEmpty()
+                )
+                if (sourceFile.name == uniqueName) {
+                    return@withContext ExportResult.Success(sourceUri, sourceFile.name)
+                }
+                val targetFile = File(parent, uniqueName)
+                if (!sourceFile.renameTo(targetFile)) {
+                    return@withContext ExportResult.Failure("Datei konnte nicht umbenannt werden.")
+                }
+                return@withContext ExportResult.Success(Uri.fromFile(targetFile), targetFile.name)
+            }
+
+            if (scan.fileName == sanitizedName) {
+                return@withContext ExportResult.Success(sourceUri, scan.fileName)
+            }
+
+            val renamedUri = if (DocumentsContract.isDocumentUri(context, sourceUri)) {
+                DocumentsContract.renameDocument(
+                    context.contentResolver,
+                    sourceUri,
+                    sanitizedName
+                )
+            } else {
+                null
+            }
+
+            if (renamedUri != null) {
+                return@withContext ExportResult.Success(
+                    renamedUri,
+                    getDisplayNameForUri(renamedUri) ?: sanitizedName
+                )
+            }
+
+            val updatedRows = context.contentResolver.update(
+                sourceUri,
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, sanitizedName)
+                },
+                null,
+                null
+            )
+            if (updatedRows <= 0) {
+                return@withContext ExportResult.Failure("Dokument konnte nicht umbenannt werden.")
+            }
+
+            ExportResult.Success(
+                sourceUri,
+                getDisplayNameForUri(sourceUri) ?: sanitizedName
+            )
+        } catch (exception: Exception) {
+            ExportResult.Failure(
+                "Bearbeiten fehlgeschlagen: ${exception.localizedMessage}",
+                exception
+            )
+        }
+    }
+
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveWithMediaStore(fileName: String, pdfUri: Uri): ExportResult {
         val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)

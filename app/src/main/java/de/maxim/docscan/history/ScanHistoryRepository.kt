@@ -14,7 +14,9 @@ import javax.inject.Singleton
 data class ScanHistoryEntry(
     val uri: String,
     val fileName: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val invoiceNumber: String = "",
+    val invoiceDate: String = ""
 )
 
 @Singleton
@@ -45,6 +47,18 @@ class ScanHistoryRepository @Inject constructor(
         }
     }
 
+    suspend fun updateScan(previousUri: String, updatedEntry: ScanHistoryEntry) {
+        dataStore.edit { prefs ->
+            val current = decodeScans(prefs[RECENT_SCANS_KEY])
+            val updated = current.map { scan ->
+                if (scan.uri == previousUri) updatedEntry else scan
+            }
+            prefs[RECENT_SCANS_KEY] = encodeScans(
+                if (updated.any { it.uri == updatedEntry.uri }) updated else listOf(updatedEntry) + updated
+            )
+        }
+    }
+
     private fun decodeScans(raw: String?): List<ScanHistoryEntry> {
         if (raw.isNullOrBlank()) return emptyList()
         return try {
@@ -60,7 +74,9 @@ class ScanHistoryRepository @Inject constructor(
                                     ScanHistoryEntry(
                                         uri = uri,
                                         fileName = fileName,
-                                        createdAt = value.optLong("createdAt")
+                                        createdAt = value.optLong("createdAt"),
+                                        invoiceNumber = value.optString("invoiceNumber"),
+                                        invoiceDate = value.optString("invoiceDate")
                                     )
                                 )
                             }
@@ -81,6 +97,8 @@ class ScanHistoryRepository @Inject constructor(
                     put("uri", scan.uri)
                     put("fileName", scan.fileName)
                     put("createdAt", scan.createdAt)
+                    put("invoiceNumber", scan.invoiceNumber)
+                    put("invoiceDate", scan.invoiceDate)
                 }
             )
         }

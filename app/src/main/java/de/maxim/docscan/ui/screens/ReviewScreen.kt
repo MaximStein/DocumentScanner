@@ -141,7 +141,17 @@ fun ReviewScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.review_title)) },
+                title = {
+                    Text(
+                        stringResource(
+                            if (reviewState?.historyEntry != null) {
+                                R.string.edit_document_title
+                            } else {
+                                R.string.review_title
+                            }
+                        )
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = leaveReview) {
                         Icon(
@@ -299,12 +309,13 @@ private fun ReviewContent(
             }
         }
 
-        // Page count info
-        Text(
-            text = stringResource(R.string.pages_scanned, state.pageUris.size),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (state.pageUris.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.pages_scanned, state.pageUris.size),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         // Extraction fields
         Card(
@@ -459,7 +470,15 @@ private fun ReviewContent(
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.size(8.dp))
-            Text(stringResource(R.string.save))
+            Text(
+                stringResource(
+                    if (state.historyEntry != null) {
+                        R.string.save_changes
+                    } else {
+                        R.string.save
+                    }
+                )
+            )
         }
 
         OutlinedButton(

@@ -39,6 +39,7 @@ sealed class ScanUiState {
         val invoiceNumber: String,
         val invoiceDate: String,
         val extraction: ExtractionResult,
+        val historyEntry: ScanHistoryEntry? = null,
         val message: String? = null
     ) : ScanUiState()
     object Saving : ScanUiState()
@@ -155,6 +156,24 @@ class ScanViewModel @Inject constructor(
         _uiState.value = review
     }
 
+    fun openSavedScan(scan: ScanHistoryEntry) {
+        showReview(
+            ScanUiState.Review(
+                pdfUri = Uri.parse(scan.uri),
+                pageUris = emptyList(),
+                suggestedFileName = scan.fileName,
+                invoiceNumber = scan.invoiceNumber,
+                invoiceDate = scan.invoiceDate,
+                extraction = ExtractionResult(
+                    invoiceNumber = scan.invoiceNumber.ifBlank { null },
+                    invoiceDate = scan.invoiceDate.ifBlank { null },
+                    confidence = 0f
+                ),
+                historyEntry = scan
+            )
+        )
+    }
+
     fun updateInvoiceFields(invoiceNumber: String, invoiceDate: String) {
         if (_uiState.value !is ScanUiState.Review) return
         viewModelScope.launch {
@@ -186,30 +205,40 @@ class ScanViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
+                val existingScan = current.historyEntry
                 val fileName = createUniqueFileName(
                     requestedFileName = current.suggestedFileName,
                     existingFileNames = scanHistoryRepository.recentScans
                         .first()
+                        .filterNot { it.uri == existingScan?.uri }
                         .map { it.fileName }
                 )
-                val folderUriString = settingsRepository.folderUri.first()
-
-                val result = if (folderUriString != null) {
-                    val folderUri = Uri.parse(folderUriString)
-                    documentExporter.savePdfToFolder(folderUri, fileName, pdfUri)
+                val result = if (existingScan != null) {
+                    documentExporter.renameDocument(existingScan, fileName)
                 } else {
-                    documentExporter.savePdfToDefaultFolder(fileName, pdfUri)
+                    val folderUriString = settingsRepository.folderUri.first()
+                    if (folderUriString != null) {
+                        val folderUri = Uri.parse(folderUriString)
+                        documentExporter.savePdfToFolder(folderUri, fileName, pdfUri)
+                    } else {
+                        documentExporter.savePdfToDefaultFolder(fileName, pdfUri)
+                    }
                 }
 
                 when (result) {
                     is ExportResult.Success -> {
-                        scanHistoryRepository.addRecentScan(
-                            ScanHistoryEntry(
+                        val updatedEntry = ScanHistoryEntry(
                                 uri = result.savedUri.toString(),
                                 fileName = result.savedFileName,
-                                createdAt = System.currentTimeMillis()
+                                createdAt = existingScan?.createdAt ?: System.currentTimeMillis(),
+                                invoiceNumber = current.invoiceNumber,
+                                invoiceDate = current.invoiceDate
                             )
-                        )
+                        if (existingScan != null) {
+                            scanHistoryRepository.updateScan(existingScan.uri, updatedEntry)
+                        } else {
+                            scanHistoryRepository.addRecentScan(updatedEntry)
+                        }
                         _uiState.value = ScanUiState.Done(
                             savedFileName = result.savedFileName
                         )

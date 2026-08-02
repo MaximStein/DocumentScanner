@@ -218,6 +218,7 @@ fun HomeScreen(
                     MainContent(
                         recentScans = recentScans,
                         selectedUris = selectedUris,
+                        onOpenScan = viewModel::openSavedScan,
                         onToggleSelection = { uri ->
                             selectedUris = if (uri in selectedUris) {
                                 selectedUris - uri
@@ -231,6 +232,7 @@ fun HomeScreen(
                     MainContent(
                         recentScans = recentScans,
                         selectedUris = selectedUris,
+                        onOpenScan = viewModel::openSavedScan,
                         onToggleSelection = { uri ->
                             selectedUris = if (uri in selectedUris) {
                                 selectedUris - uri
@@ -281,6 +283,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 private fun MainContent(
     recentScans: List<ScanHistoryEntry>,
     selectedUris: Set<String>,
+    onOpenScan: (ScanHistoryEntry) -> Unit,
     onToggleSelection: (String) -> Unit
 ) {
     if (recentScans.isEmpty()) {
@@ -289,6 +292,7 @@ private fun MainContent(
         RecentScansList(
             recentScans = recentScans,
             selectedUris = selectedUris,
+            onOpenScan = onOpenScan,
             onToggleSelection = onToggleSelection
         )
     }
@@ -329,6 +333,7 @@ private fun EmptyState() {
 private fun RecentScansList(
     recentScans: List<ScanHistoryEntry>,
     selectedUris: Set<String>,
+    onOpenScan: (ScanHistoryEntry) -> Unit,
     onToggleSelection: (String) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -349,7 +354,7 @@ private fun RecentScansList(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clickable { onToggleSelection(scan.uri) },
+                        .clickable { onOpenScan(scan) },
                     colors = CardDefaults.cardColors(
                         containerColor = if (isSelected) {
                             MaterialTheme.colorScheme.secondaryContainer

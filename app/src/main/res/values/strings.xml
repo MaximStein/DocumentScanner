@@ -13,6 +13,7 @@
     <string name="cancel">Abbrechen</string>
 
     <string name="review_title">Dokument prüfen</string>
+    <string name="edit_document_title">Dokument bearbeiten</string>
     <string name="document_preview">Dokumentvorschau</string>
     <string name="pdf_only">PDF-Datei (keine Vorschau)</string>
     <string name="pages_scanned">%d Seite(n) gescannt</string>
@@ -23,6 +24,7 @@
     <string name="extraction_confidence">Erkennungsgenauigkeit: %d%%</string>
     <string name="filename_preview">Dateiname (Vorschau)</string>
     <string name="save">Speichern</string>
+    <string name="save_changes">Änderungen speichern</string>
     <string name="scan_again">Erneut scannen</string>
     <string name="saving">Wird gespeichert…</string>
     <string name="back">Zurück</string>
