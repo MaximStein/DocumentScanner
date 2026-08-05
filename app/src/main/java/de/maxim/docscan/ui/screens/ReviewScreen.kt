@@ -67,11 +67,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import de.maxim.docscan.R
+import de.maxim.docscan.ui.components.PdfPagePreview
 import de.maxim.docscan.ui.viewmodel.ScanUiState
 import de.maxim.docscan.ui.viewmodel.ScanViewModel
 import java.time.Instant
@@ -207,6 +207,7 @@ fun ReviewScreen(
                         invoiceDate = ""
                         viewModel.updateInvoiceFields("", "")
                     },
+                    onFileNameChange = viewModel::updateFileName,
                     onSave = {
                         viewModel.saveDocument()
                     },
@@ -248,6 +249,7 @@ private fun ReviewContent(
     onInvoiceNumberChange: (String) -> Unit,
     onInvoiceDateChange: (String) -> Unit,
     onClearFields: () -> Unit,
+    onFileNameChange: (String) -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
     onScanAgain: () -> Unit,
@@ -281,6 +283,12 @@ private fun ReviewContent(
                         .aspectRatio(0.707f) // A4 ratio
                         .clip(RoundedCornerShape(12.dp)),
                     contentScale = ContentScale.Fit
+                )
+            } else if (state.pdfUri != null) {
+                PdfPagePreview(
+                    pdfUri = state.pdfUri,
+                    contentDescription = stringResource(R.string.document_preview),
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp))
                 )
             } else {
                 Box(
@@ -430,31 +438,17 @@ private fun ReviewContent(
             }
         }
 
-        // Filename preview
-        Card(
+        OutlinedTextField(
+            value = state.suggestedFileName,
+            onValueChange = onFileNameChange,
+            label = { Text(stringResource(R.string.filename)) },
+            supportingText = { Text(stringResource(R.string.filename_hint)) },
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                fontFamily = FontFamily.Monospace
+            ),
             modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-            )
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = stringResource(R.string.filename_preview),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = state.suggestedFileName,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace
-                    ),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+            singleLine = true
+        )
 
         Spacer(modifier = Modifier.height(8.dp))
 

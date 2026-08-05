@@ -17,7 +17,7 @@ class SettingsRepository @Inject constructor(
         val FOLDER_URI_KEY = stringPreferencesKey("folder_uri")
         val FILENAME_TEMPLATE_KEY = stringPreferencesKey("filename_template")
 
-        const val DEFAULT_TEMPLATE = "{date}_{invoiceNumber}.pdf"
+        const val DEFAULT_TEMPLATE = "{invoiceNumber}_{date}.pdf"
     }
 
     val folderUri: Flow<String?> = dataStore.data.map { prefs ->

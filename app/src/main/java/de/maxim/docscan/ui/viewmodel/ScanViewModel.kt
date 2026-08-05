@@ -40,6 +40,7 @@ sealed class ScanUiState {
         val invoiceDate: String,
         val extraction: ExtractionResult,
         val historyEntry: ScanHistoryEntry? = null,
+        val isFileNameCustomized: Boolean = false,
         val message: String? = null
     ) : ScanUiState()
     object Saving : ScanUiState()
@@ -187,7 +188,20 @@ class ScanViewModel @Inject constructor(
             _uiState.value = latest.copy(
                 invoiceNumber = invoiceNumber,
                 invoiceDate = invoiceDate,
-                suggestedFileName = newFileName
+                suggestedFileName = if (latest.isFileNameCustomized) {
+                    latest.suggestedFileName
+                } else {
+                    newFileName
+                }
+            )
+        }
+    }
+
+    fun updateFileName(fileName: String) {
+        updateReviewState {
+            it.copy(
+                suggestedFileName = fileName,
+                isFileNameCustomized = true
             )
         }
     }

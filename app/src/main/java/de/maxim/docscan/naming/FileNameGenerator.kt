@@ -13,7 +13,7 @@ class FileNameGenerator @Inject constructor() {
     fun generateFileName(
         date: String?,
         invoiceNumber: String?,
-        template: String = "{date}_{invoiceNumber}.pdf"
+        template: String = "{invoiceNumber}_{date}.pdf"
     ): String {
         val resolvedDate = resolveDate(date)
         val resolvedInvoiceNumber = resolveInvoiceNumber(invoiceNumber)

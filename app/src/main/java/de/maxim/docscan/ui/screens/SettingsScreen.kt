@@ -279,8 +279,8 @@ private fun FilenameTemplateSelector(
     onTemplateSelected: (String) -> Unit
 ) {
     val predefinedTemplates = listOf(
-        "{date}_{invoiceNumber}.pdf",
         "{invoiceNumber}_{date}.pdf",
+        "{date}_{invoiceNumber}.pdf",
         "{date}_Rechnung.pdf",
         "{invoiceNumber}.pdf",
         "Scan_{date}.pdf"
