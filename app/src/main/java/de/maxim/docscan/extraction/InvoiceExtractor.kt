@@ -17,9 +17,9 @@ data class ExtractionResult(
 class InvoiceExtractor @Inject constructor() {
 
     private val datePatterns = listOf(
-        Regex("""(\d{2})\.(\d{2})\.(\d{4})"""),
-        Regex("""(\d{4})-(\d{2})-(\d{2})"""),
-        Regex("""(\d{2})/(\d{2})/(\d{4})"""),
+        Regex("""(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})"""),
+        Regex("""(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})"""),
+        Regex("""(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})"""),
         Regex(
             """(\d{1,2})\.\s*(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\s*(\d{4})""",
             RegexOption.IGNORE_CASE
@@ -49,6 +49,15 @@ class InvoiceExtractor @Inject constructor() {
         )
     )
 
+    private val dateLabelPatterns = listOf(
+        Regex(
+            """\b(?:beleg|rechnungs?)\s*[-.]?\s*datum\b""",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex("""\bdatum\b""", RegexOption.IGNORE_CASE),
+        Regex("""\bdate\b""", RegexOption.IGNORE_CASE)
+    )
+
     private val monthMap = mapOf(
         "januar" to "01",
         "februar" to "02",
@@ -69,7 +78,8 @@ class InvoiceExtractor @Inject constructor() {
 
         val invoiceNumber = extractSpatialInvoiceNumber(ocrResult.elements)
             ?: extractInvoiceNumber(text)
-        val invoiceDate = extractDate(text)
+        val invoiceDate = extractSpatialDate(ocrResult.elements, invoiceNumber)
+            ?: extractDate(text)
 
         val confidence = calculateConfidence(invoiceNumber, invoiceDate)
 
@@ -98,7 +108,7 @@ class InvoiceExtractor @Inject constructor() {
 
     private fun extractSpatialInvoiceNumber(elements: List<TextBlock>): String? {
         val positionedElements = elements.filter { it.boundingBox != null }
-        val labelRegions = buildLabelRegions(positionedElements)
+        val labelRegions = buildLabelRegions(positionedElements, ::isInvoiceLabel)
 
         for (labelRegion in labelRegions.sortedWith(
             compareBy<LabelRegion> { it.pageIndex }.thenBy { it.bounds.top }
@@ -122,12 +132,70 @@ class InvoiceExtractor @Inject constructor() {
         return null
     }
 
-    private fun buildLabelRegions(elements: List<TextBlock>): List<LabelRegion> {
+    private fun extractSpatialDate(
+        elements: List<TextBlock>,
+        invoiceNumber: String?
+    ): String? {
+        val positionedElements = elements.filter { it.boundingBox != null }
+        val dateCandidates = positionedElements.mapNotNull { element ->
+            val date = extractDate(element.text) ?: return@mapNotNull null
+            val bounds = element.boundingBox ?: return@mapNotNull null
+            PositionedValue(
+                value = date,
+                bounds = bounds,
+                pageIndex = element.pageIndex
+            )
+        }
+        if (dateCandidates.isEmpty()) return null
+
+        val dateLabelRegions = buildLabelRegions(positionedElements, ::isDateLabel)
+        findBestSpatialValue(dateLabelRegions, dateCandidates)?.let { return it }
+
+        if (invoiceNumber != null) {
+            val invoiceNumberRegions = positionedElements.mapNotNull { element ->
+                val candidate = extractCandidate(element.text) ?: return@mapNotNull null
+                if (!candidate.equals(invoiceNumber, ignoreCase = true)) return@mapNotNull null
+                LabelRegion(
+                    bounds = element.boundingBox ?: return@mapNotNull null,
+                    pageIndex = element.pageIndex
+                )
+            }
+            findBestSpatialValue(invoiceNumberRegions, dateCandidates)?.let { return it }
+        }
+
+        return null
+    }
+
+    private fun findBestSpatialValue(
+        anchors: List<LabelRegion>,
+        candidates: List<PositionedValue>
+    ): String? {
+        for (anchor in anchors.sortedWith(
+            compareBy<LabelRegion> { it.pageIndex }.thenBy { it.bounds.top }
+        )) {
+            val bestCandidate = candidates
+                .asSequence()
+                .filter { it.pageIndex == anchor.pageIndex }
+                .mapNotNull { candidate ->
+                    val score = spatialScore(anchor.bounds, candidate.bounds)
+                        ?: return@mapNotNull null
+                    SpatialCandidate(candidate.value, score)
+                }
+                .minByOrNull { it.score }
+            if (bestCandidate != null) return bestCandidate.value
+        }
+        return null
+    }
+
+    private fun buildLabelRegions(
+        elements: List<TextBlock>,
+        isLabel: (String) -> Boolean
+    ): List<LabelRegion> {
         val regions = mutableListOf<LabelRegion>()
 
         for (element in elements) {
             val bounds = element.boundingBox ?: continue
-            if (isInvoiceLabel(element.text)) {
+            if (isLabel(element.text)) {
                 regions += LabelRegion(bounds, element.pageIndex)
                 continue
             }
@@ -144,7 +212,7 @@ class InvoiceExtractor @Inject constructor() {
                 .minByOrNull { it.boundingBox!!.left }
                 ?: continue
 
-            if (isInvoiceLabel("${element.text} ${nextOnLine.text}")) {
+            if (isLabel("${element.text} ${nextOnLine.text}")) {
                 regions += LabelRegion(
                     bounds = bounds.union(nextOnLine.boundingBox!!),
                     pageIndex = element.pageIndex
@@ -157,6 +225,10 @@ class InvoiceExtractor @Inject constructor() {
 
     private fun isInvoiceLabel(text: String): Boolean {
         return invoiceLabelPatterns.any { it.containsMatchIn(text) }
+    }
+
+    private fun isDateLabel(text: String): Boolean {
+        return dateLabelPatterns.any { it.containsMatchIn(text) }
     }
 
     private fun spatialScore(label: OcrBounds, candidate: OcrBounds): Int? {
@@ -258,5 +330,11 @@ class InvoiceExtractor @Inject constructor() {
     private data class SpatialCandidate(
         val value: String,
         val score: Int
+    )
+
+    private data class PositionedValue(
+        val value: String,
+        val bounds: OcrBounds,
+        val pageIndex: Int
     )
 }

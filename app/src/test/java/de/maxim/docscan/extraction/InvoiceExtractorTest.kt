@@ -59,6 +59,42 @@ class InvoiceExtractorTest {
         assertEquals("A-8150", extractNumber("Beleg Nr.\nA-8150", elements))
     }
 
+    @Test
+    fun prefersDateBelowDateLabelOverFirstDateInText() {
+        val elements = listOf(
+            element("11.07.2026", 100, 500, 240, 530),
+            element("Beleg-Nr.", 600, 100, 720, 130),
+            element("Datum", 800, 100, 880, 130),
+            element("4711", 620, 160, 690, 190),
+            element("21.07.2026", 800, 160, 940, 190)
+        )
+
+        assertEquals(
+            "2026-07-21",
+            extractDate("11.07.2026\nBeleg-Nr. Datum\n4711 21.07.2026", elements)
+        )
+    }
+
+    @Test
+    fun findsDateBelowRecognizedDocumentNumber() {
+        val elements = listOf(
+            element("11.07.2026", 100, 500, 240, 530),
+            element("Belegnummer", 600, 100, 740, 130),
+            element("4711", 620, 150, 690, 180),
+            element("21.07.2026", 590, 200, 740, 230)
+        )
+
+        assertEquals(
+            "2026-07-21",
+            extractDate("11.07.2026\nBelegnummer\n4711\n21.07.2026", elements)
+        )
+    }
+
+    @Test
+    fun acceptsOcrSpacesAroundDateSeparators() {
+        assertEquals("2026-07-21", extractDate("Datum: 21. 07. 2026"))
+    }
+
     private fun extractNumber(
         text: String,
         elements: List<TextBlock> = emptyList()
@@ -66,6 +102,15 @@ class InvoiceExtractorTest {
         return extractor.extract(
             OcrResult(fullText = text, blocks = emptyList(), elements = elements)
         ).invoiceNumber
+    }
+
+    private fun extractDate(
+        text: String,
+        elements: List<TextBlock> = emptyList()
+    ): String? {
+        return extractor.extract(
+            OcrResult(fullText = text, blocks = emptyList(), elements = elements)
+        ).invoiceDate
     }
 
     private fun element(
